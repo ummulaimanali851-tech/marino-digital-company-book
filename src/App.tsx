@@ -13,23 +13,44 @@ const storageKeys = {
   bookmarks: "marino-book-bookmarks"
 } as const;
 
+const uiCopy = {
+  searchLabel: { en: "Search library", sw: "Tafuta maktaba" },
+  searchPlaceholder: {
+    en: "Search books, chapters, strategy, finance, leadership...",
+    sw: "Tafuta vitabu, sura, mkakati, fedha, uongozi..."
+  },
+  noResults: {
+    en: "No matching books found. Try another keyword.",
+    sw: "Hakuna kitabu kilichopatikana. Jaribu neno lingine."
+  },
+  explore: { en: "Library explorer", sw: "Mchunguzi wa maktaba" },
+  featured: { en: "Featured books", sw: "Vitabu muhimu" },
+  activeBook: { en: "Active book", sw: "Kitabu kinachoendelea" },
+  jumpTo: { en: "Jump to chapter", sw: "Ruka kwenda sura" },
+  searchResults: { en: "Matching books", sw: "Vitabu vinavyolingana" },
+  bookmark: { en: "Save", sw: "Hifadhi" },
+  saved: { en: "Saved", sw: "Imehifadhiwa" },
+  openBook: { en: "Open book", sw: "Fungua kitabu" },
+  overview: { en: "Overview", sw: "Muhtasari" }
+} as const;
+
 function copyFor(language: Language, item: { en: string; sw: string }) {
   return item[language];
 }
 
-function Logo() {
-  return <img src="/marino-logo.svg" alt="Marino Transport Ltd" className="brand-logo" />;
+function Logo({ className = "brand-logo" }: { className?: string }) {
+  return <img src="/marino-logo.svg" alt="Marino Transport Ltd" className={className} />;
 }
 
 function WatermarkField() {
   return (
     <div className="watermark-field" aria-hidden>
-      {Array.from({ length: 6 }).map((_, index) => (
+      {Array.from({ length: 8 }).map((_, index) => (
         <img
           key={index}
           src="/marino-logo.svg"
           alt=""
-          className={`watermark watermark-${index + 1}`}
+          className={`watermark watermark-${(index % 6) + 1}`}
           draggable={false}
         />
       ))}
@@ -37,35 +58,23 @@ function WatermarkField() {
   );
 }
 
-function SectionCard({
+function BookCover({
   section,
   language,
   active,
-  bookmarked,
-  onSelect,
-  onToggleBookmark
+  onSelect
 }: {
   section: BookSection;
   language: Language;
   active: boolean;
-  bookmarked: boolean;
   onSelect: () => void;
-  onToggleBookmark: () => void;
 }) {
   return (
-    <button className={`section-card ${active ? "active" : ""}`} onClick={onSelect}>
-      <span className="section-eyebrow">{copyFor(language, section.eyebrow)}</span>
+    <button className={`book-cover ${active ? "active" : ""}`} onClick={onSelect}>
+      <span className="book-cover-kicker">{copyFor(language, section.eyebrow)}</span>
       <strong>{copyFor(language, section.label)}</strong>
-      <p>{copyFor(language, section.purpose)}</p>
-      <span
-        className={`bookmark-pill ${bookmarked ? "is-bookmarked" : ""}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggleBookmark();
-        }}
-      >
-        {bookmarked ? "Saved" : "Save"}
-      </span>
+      <p>{copyFor(language, section.title)}</p>
+      <span className="book-cover-link">{copyFor(language, uiCopy.openBook)}</span>
     </button>
   );
 }
@@ -79,6 +88,7 @@ export default function App() {
     return window.localStorage.getItem(storageKeys.section) ?? sections[0].id;
   });
   const [adminMode, setAdminMode] = useState(false);
+  const [query, setQuery] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>(() => {
     const raw = window.localStorage.getItem(storageKeys.notes);
     return raw ? (JSON.parse(raw) as Record<string, string>) : {};
@@ -88,10 +98,51 @@ export default function App() {
     return raw ? (JSON.parse(raw) as string[]) : [];
   });
 
+  const filteredSections = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    if (!search) return sections;
+
+    return sections.filter((section) => {
+      const searchSpace = [
+        section.id,
+        section.label.en,
+        section.label.sw,
+        section.title.en,
+        section.title.sw,
+        section.intro.en,
+        section.intro.sw,
+        section.purpose.en,
+        section.purpose.sw,
+        ...section.chapters.flatMap((chapter) => [
+          chapter.title.en,
+          chapter.title.sw,
+          chapter.summary.en,
+          chapter.summary.sw,
+          ...chapter.paragraphs.map((paragraph) => paragraph.en),
+          ...chapter.paragraphs.map((paragraph) => paragraph.sw)
+        ])
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      return searchSpace.includes(search);
+    });
+  }, [query]);
+
+  useEffect(() => {
+    if (!filteredSections.some((section) => section.id === activeSectionId)) {
+      setActiveSectionId(filteredSections[0]?.id ?? sections[0].id);
+    }
+  }, [activeSectionId, filteredSections]);
+
   const section = useMemo(
-    () => sections.find((entry) => entry.id === activeSectionId) ?? sections[0],
-    [activeSectionId]
+    () => filteredSections.find((entry) => entry.id === activeSectionId) ??
+      sections.find((entry) => entry.id === activeSectionId) ??
+      filteredSections[0] ??
+      sections[0],
+    [activeSectionId, filteredSections]
   );
+
   const chapterRefs = useRef<Record<string, HTMLElement | null>>({});
 
   useEffect(() => {
@@ -100,7 +151,7 @@ export default function App() {
 
   useEffect(() => {
     window.localStorage.setItem(storageKeys.section, section.id);
-    document.documentElement.lang = language === "sw" ? "sw" : "en";
+    document.documentElement.lang = language;
   }, [language, section.id]);
 
   useEffect(() => {
@@ -130,6 +181,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <WatermarkField />
+
       <aside className="sidebar glass-panel">
         <div className="sidebar-brand">
           <Logo />
@@ -149,25 +201,47 @@ export default function App() {
           ))}
         </div>
 
+        <div className="search-panel">
+          <label className="search-label" htmlFor="library-search">
+            {copyFor(language, uiCopy.searchLabel)}
+          </label>
+          <input
+            id="library-search"
+            className="search-input"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={copyFor(language, uiCopy.searchPlaceholder)}
+          />
+        </div>
+
         <div className="sidebar-list">
-          {sections.map((entry) => (
-            <SectionCard
-              key={entry.id}
-              section={entry}
-              language={language}
-              active={entry.id === section.id}
-              bookmarked={bookmarks.includes(entry.id)}
-              onSelect={() => setActiveSectionId(entry.id)}
-              onToggleBookmark={() => toggleBookmark(entry.id)}
-            />
-          ))}
+          {filteredSections.length > 0 ? (
+            filteredSections.map((entry) => (
+              <div key={entry.id} className={`sidebar-row ${entry.id === section.id ? "active" : ""}`}>
+                <button className="sidebar-book-button" onClick={() => setActiveSectionId(entry.id)}>
+                  <span className="section-eyebrow">{copyFor(language, entry.eyebrow)}</span>
+                  <strong>{copyFor(language, entry.label)}</strong>
+                </button>
+                <button
+                  className={`bookmark-pill ${bookmarks.includes(entry.id) ? "is-bookmarked" : ""}`}
+                  onClick={() => toggleBookmark(entry.id)}
+                >
+                  {bookmarks.includes(entry.id)
+                    ? copyFor(language, uiCopy.saved)
+                    : copyFor(language, uiCopy.bookmark)}
+                </button>
+              </div>
+            ))
+          ) : (
+            <div className="empty-search">{copyFor(language, uiCopy.noResults)}</div>
+          )}
         </div>
       </aside>
 
       <main className="content-area">
         <header className="topbar glass-panel">
-          <div>
-            <p className="topbar-kicker">{copyFor(language, section.eyebrow)}</p>
+          <div className="topbar-copy">
+            <p className="topbar-kicker">{copyFor(language, uiCopy.explore)}</p>
             <h2>{copyFor(language, interfaceCopy.appTitle)}</h2>
             <p className="topbar-intro">{copyFor(language, interfaceCopy.vision)}</p>
           </div>
@@ -184,7 +258,10 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <button className={`admin-toggle ${adminMode ? "active" : ""}`} onClick={() => setAdminMode((state) => !state)}>
+            <button
+              className={`admin-toggle ${adminMode ? "active" : ""}`}
+              onClick={() => setAdminMode((state) => !state)}
+            >
               {copyFor(language, interfaceCopy.admin)}
             </button>
             <button className="export-button" onClick={() => window.print()}>
@@ -193,18 +270,46 @@ export default function App() {
           </div>
         </header>
 
-        <section className="hero-panel glass-panel">
+        <section className="hero-shell glass-panel">
           <div className="hero-copy">
-            <span className="eyebrow">{copyFor(language, section.label)}</span>
+            <span className="eyebrow">{copyFor(language, section.eyebrow)}</span>
             <h3>{copyFor(language, section.title)}</h3>
             <p className="lead">{copyFor(language, section.intro)}</p>
           </div>
-          <div className="hero-metrics">
-            {section.metrics.map((metric) => (
-              <article key={metric.label.en} className="metric-card">
-                <span>{copyFor(language, metric.label)}</span>
-                <strong>{copyFor(language, metric.value)}</strong>
-              </article>
+          <div className="hero-side">
+            <div className="hero-brand-panel">
+              <Logo className="hero-logo" />
+              <p>{copyFor(language, section.purpose)}</p>
+            </div>
+            <div className="hero-metrics">
+              {section.metrics.map((metric) => (
+                <article key={metric.label.en} className="metric-card">
+                  <span>{copyFor(language, metric.label)}</span>
+                  <strong>{copyFor(language, metric.value)}</strong>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="library-grid-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">{copyFor(language, uiCopy.searchResults)}</p>
+              <h4>{copyFor(language, uiCopy.featured)}</h4>
+            </div>
+            <span className="results-chip">{filteredSections.length}</span>
+          </div>
+
+          <div className="book-grid">
+            {filteredSections.map((entry) => (
+              <BookCover
+                key={entry.id}
+                section={entry}
+                language={language}
+                active={entry.id === section.id}
+                onSelect={() => setActiveSectionId(entry.id)}
+              />
             ))}
           </div>
         </section>
@@ -214,11 +319,12 @@ export default function App() {
             <section className="chapter-nav glass-panel">
               <div className="chapter-nav-header">
                 <div>
-                  <span className="eyebrow">{copyFor(language, interfaceCopy.chapters)}</span>
-                  <h4>{copyFor(language, section.purpose)}</h4>
+                  <span className="eyebrow">{copyFor(language, uiCopy.activeBook)}</span>
+                  <h4>{copyFor(language, section.label)}</h4>
                 </div>
-                <p>{copyFor(language, interfaceCopy.saved)}</p>
+                <p>{copyFor(language, uiCopy.jumpTo)}</p>
               </div>
+
               <div className="chapter-pills">
                 {section.chapters.map((chapter, index) => (
                   <button
@@ -246,14 +352,16 @@ export default function App() {
                     chapterRefs.current[chapter.id] = node;
                   }}
                 >
-                  <span className="chapter-index">{copyFor(language, section.label)}</span>
+                  <span className="chapter-index">{copyFor(language, uiCopy.overview)}</span>
                   <h5>{copyFor(language, chapter.title)}</h5>
                   <p className="chapter-summary">{copyFor(language, chapter.summary)}</p>
+
                   {chapter.paragraphs.map((paragraph, index) => (
                     <p key={chapter.id + index} className="chapter-paragraph">
                       {copyFor(language, paragraph)}
                     </p>
                   ))}
+
                   {chapter.bullets && (
                     <ul className="chapter-bullets">
                       {chapter.bullets.map((bullet, index) => (
@@ -261,7 +369,10 @@ export default function App() {
                       ))}
                     </ul>
                   )}
-                  {chapter.quote && <blockquote className="chapter-quote">{copyFor(language, chapter.quote)}</blockquote>}
+
+                  {chapter.quote && (
+                    <blockquote className="chapter-quote">{copyFor(language, chapter.quote)}</blockquote>
+                  )}
                 </article>
               ))}
             </section>
@@ -297,10 +408,9 @@ export default function App() {
               </p>
             </section>
 
-            <section className="insight-panel glass-panel">
-              <span className="eyebrow">Marino</span>
+            <section className="insight-panel glass-panel brand-panel">
+              <Logo className="brand-panel-logo" />
               <p className="closing-note">{copyFor(language, interfaceCopy.vision)}</p>
-              <Logo />
             </section>
           </aside>
         </section>
